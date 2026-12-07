@@ -503,3 +503,6 @@ build/
 
 # vscode
 .vscode/
+
+# z3
+.z3-trace
