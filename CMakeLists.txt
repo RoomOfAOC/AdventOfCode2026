@@ -22,6 +22,7 @@ addExe(day4)
 addExe(day5)
 addExe(day6)
 addExe(day7)
+addExe(day8)
 
 find_package(Z3 CONFIG REQUIRED)
 target_link_libraries(day7 PRIVATE z3::libz3)
