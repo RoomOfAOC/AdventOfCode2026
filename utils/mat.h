@@ -50,9 +50,9 @@ Point operator-(Point const& p1, Point const& p2)
 
 template <> struct std::formatter<Point>
 {
-    constexpr auto parse(format_parse_context& ctx) { return ctx.begin(); }
+    constexpr auto parse(auto& ctx) { return ctx.begin(); }
 
-    auto format(Point const& p, format_context& ctx) const { return std::format_to(ctx.out(), "[{}, {}]", p.x, p.y); }
+    auto format(Point const& p, auto& ctx) const { return std::format_to(ctx.out(), "[{}, {}]", p.x, p.y); }
 };
 
 template <typename T> class Mat
@@ -173,9 +173,9 @@ public:
 
 template <typename T> struct std::formatter<Mat<T>>
 {
-    constexpr auto parse(format_parse_context& ctx) { return ctx.begin(); }
+    constexpr auto parse(auto& ctx) { return ctx.begin(); }
 
-    auto format(Mat<T> const& mat, format_context& ctx) const
+    auto format(Mat<T> const& mat, auto& ctx) const
     {
         auto out = ctx.out();
         for (int i = 0; i < mat.rows; ++i)
