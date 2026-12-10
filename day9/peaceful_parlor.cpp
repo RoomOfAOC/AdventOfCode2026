@@ -3,8 +3,10 @@
 //
 
 #include <algorithm>
+#include <bit>
 #include <deque>
 #include <fstream>
+#include <optional>
 #include <print>
 #include <ranges>
 #include <string>
@@ -77,21 +79,51 @@ size_t base_print_time(char tile)
     }
 }
 
-size_t part_1(char const* fn)
+
+// up, down, left, right
+constexpr int di[4] = {-1, 1, 0, 0};
+constexpr int dj[4] = {0, 0, -1, 1};
+constexpr Dir dirs[4] = {Dir::U, Dir::D, Dir::L, Dir::R};
+
+// potential shapes mask of a damaged trace
+unsigned candidates(B const& board, Point p)
 {
-    std::ifstream ifs(fn);
+    unsigned must = 0;
+    unsigned never = 0;
+    for (auto k = 0; k < 4; k++)
+    {
+        Point n{p.x + di[k], p.y + dj[k]};
+        auto d = dirs[k];
 
-    B board;
-    read_all(ifs, board);
+        if (!board.valid_pos(n))
+        {
+            never |= d;
+            continue;
+        }
 
+        auto tile = board[n];
+        if (tile == '#') never |= d;  // obstruction
+        else if (tile == '.') continue;  // unknown yet
+        else if (connections(tile) & opposite(d)) must |= d;  // neighbor points back
+        else never |= d;  // neighbor points elsewhere
+    }
+
+    // whether shape Shapes[i] is possible
+    unsigned mask = 0;
+    for (auto i = 0u; i < Shapes.size(); i++)
+    {
+        auto conn = connections(Shapes[i]);
+        if ((conn & must) == must && (conn & never) == 0u) mask |= 1u << i;
+    }
+    return mask;
+}
+
+// deduce every damaged trace with only one shape must be
+bool deduce(B& board)
+{
     int R = board.rows, C = board.cols;
     std::deque<Point> q;
     std::ranges::for_each(std::views::cartesian_product(std::views::iota(0, R), std::views::iota(0, C)), [&b = std::as_const(board), &q](auto p) { auto [i, j] = p; if (b[i, j] == '.') q.emplace_back(i, j); });
-
-    // up, down, left, right
-    constexpr int di[4] = {-1, 1, 0, 0};
-    constexpr int dj[4] = {0, 0, -1, 1};
-    constexpr Dir dirs[4] = {Dir::U, Dir::D, Dir::L, Dir::R};
 
     while (!q.empty())
     {
@@ -100,39 +132,11 @@ size_t part_1(char const* fn)
 
         if (board[p] != '.') continue;
 
-        unsigned must = 0;
-        unsigned never = 0;
-        for (auto k = 0; k < 4; k++)
-        {
-            Point n{p.x + di[k], p.y + dj[k]};
-            auto d = dirs[k];
+        auto mask = candidates(board, p);
+        if (mask == 0) return false;  // no shape can
+        if (mask & (mask - 1)) continue;  // uncertain
 
-            if (!board.valid_pos(n))
-            {
-                never |= d;
-                continue;
-            }
-
-            auto tile = board[n];
-            if (tile == '#') never |= d;  // obstruction
-            else if (tile == '.') continue;  // unknown yet
-            else if (connections(tile) & opposite(d)) must |= d;  // neighbor points back
-            else never |= d;  // neighbor points elsewhere
-        }
-        
-        char deduced = '.';
-        int candidates = 0;
-        for (auto s : Shapes)
-        {
-            auto mask = connections(s);
-            if ((mask & must) == must && (mask & never) == 0u)
-            {
-                deduced = s;
-                candidates++;
-            }
-        }
-        if (candidates != 1) continue;  // uncertain
-        board[p] = deduced;
+        board[p] = Shapes[std::countr_zero(mask)];
 
         for (auto k = 0; k < 4; k++)
         {
@@ -140,15 +144,129 @@ size_t part_1(char const* fn)
             if (board.valid_pos(n) && board[n] == '.') q.push_back(n);
         }
     }
+    return true;
+}
 
-    //std::println("{}", board);
+// all traces in closed loop
+bool connected(B const& board)
+{
+    int R = board.rows, C = board.cols;
 
+    int total = 0;
+    Point start{-1, -1};
+    for (auto i = 0; i < R; i++)
+        for (auto j = 0; j < C; j++)
+            if (board[i, j] != '#')
+            {
+                total++;
+                if (start.x < 0) start = Point{i, j};
+            }
+
+    auto shapes_mask_at = [&board](Point p) -> unsigned {
+        if (board[p] == '.') return candidates(board, p);
+        auto idx = Shapes.find(board[p]);
+        return idx == std::string_view::npos ? 0u : 1u << idx;
+    };
+
+    B seen(R, C, 0);
+    std::deque<Point> q{start};
+    seen[start] = 1;
+    int visited = 1;
+
+    while (!q.empty())
+    {
+        auto p = q.front();
+        q.pop_front();
+
+        auto mask = shapes_mask_at(p);
+        for (auto k = 0; k < 4; k++)
+        {
+            Point n{p.x + di[k], p.y + dj[k]};
+            if (!board.valid_pos(n) || board[n] == '#' || seen[n]) continue;
+
+            bool possible = false;
+            for (auto i = 0u; i < Shapes.size() && !possible; i++)
+                possible = ((mask >> i) & 1) && (connections(Shapes[i]) & dirs[k]);
+            if (!possible) continue;
+
+            seen[n] = 1;
+            visited++;
+            q.push_back(n);
+        }
+    }
+
+    //std::println("{}", seen);
+
+    return visited == total;
+}
+
+size_t print_time(B const& board)
+{
+    int R = board.rows, C = board.cols;
     return *std::ranges::fold_left_first(std::views::cartesian_product(std::views::iota(0, R), std::views::iota(0, C)) | std::views::transform([&board](auto p) { auto [i, j] = p; return base_print_time(board[i, j]) * (1 + i + 1000 * j); }), std::plus{});
 }
 
+size_t part_1(char const* fn)
+{
+    std::ifstream ifs(fn);
 
+    B board;
+    read_all(ifs, board);
+
+    deduce(board);
+
+    return print_time(board);
+}
+
+
+std::optional<size_t> repair(B board)
+{
+    if (!deduce(board)) return {};
+    if (!connected(board)) return {};
+
+    int R = board.rows, C = board.cols;
+
+    Point best{-1, -1};
+    unsigned best_mask = 0;  // less possible shapes
+    for (auto i = 0; i < R; i++)
+        for (auto j = 0; j < C; j++)
+        {
+            if (board[i, j] != '.') continue;
+
+            auto mask = candidates(board, {i, j});
+            if (best.x < 0 || std::popcount(mask) < std::popcount(best_mask))
+            {
+                best = Point{i, j};
+                best_mask = mask;
+            }
+        }
+
+    // all repaired
+    if (best.x < 0) return print_time(board);
+
+    for (auto i = 0u; i < Shapes.size(); i++)
+    {
+        if (!((best_mask >> i) & 1)) continue;
+
+        B next = board;
+        next[best] = Shapes[i];
+        if (auto result = repair(next)) return result;
+    }
+    return {};
+}
+
+size_t part_2(char const* fn)
+{
+    std::ifstream ifs(fn);
+
+    B board;
+    read_all(ifs, board);
+
+    return repair(board).value_or(0);
+}
 
 int main(int argc, char* argv[])
 {
     std::println("How many microseconds would it take to print a partially-repaired mainboard with as many traces as you can deduce?\n{}", part_1(argv[1]));
+    std::println("How many microseconds would it take to print\n{}", part_2(argv[1]));
 }
